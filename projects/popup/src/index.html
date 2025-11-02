@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Highlighter Popup</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <!-- Font (fine if blocked; layout still works) -->
+
+  <style>
+    :root{
+      --sidebar-bg:#121821; --sidebar-bg-2:#0f141c;
+      --sidebar-text:#d7dee9; --sidebar-text-dim:#9aa4b2;
+      --sidebar-accent:#2d3b52; --brand-yellow:#F7CB2D;
+      --panel-bg:#f4f6fb; --card-bg:#ffffff; --card-text:#111827;
+      --muted:#6b7280; --divider:#e5e7eb;
+      --dot-green:#7be079; --dot-yellow:#f6cf4a; --dot-gray:#cfd8e3;
+      --btn-outline:#d1d5db; --btn-hover:#eef2ff;
+      --toggle-on:#12d6c7; --toggle-off:#9aa4b2;
+      --radius:14px;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+
+    /* Full-height shell for extension popup/side-panel */
+    html, body, app-root { height: 100%;,width: 100%;margin: 0;padding: 0; }
+    body {
+      margin:0; height:100vh; display:flex;
+      font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,sans-serif;
+      color:var(--card-text); background:var(--panel-bg);
+      overflow:hidden; /* no scrollbars on outer shell */
+    }
+    app-root { display:flex; flex:1; min-height:0;min-width: 0; } /* allow inner scrolling */
+
+    /* ===== Layout ===== */
+    .sidebar{
+      width:300px; background:linear-gradient(180deg,var(--sidebar-bg),var(--sidebar-bg-2));
+      color:var(--sidebar-text); padding:16px 10px; display:flex; flex-direction:column; gap:12px;
+      border-right:1px solid #0b0f16; transition:width .2s ease; overflow:hidden;
+    }
+
+    /* Sidebar toggle (checkbox hack) */
+    #navToggle { position:absolute; opacity:0; pointer-events:none; }
+    #navToggle:checked ~ .sidebar { width:0px; }
+    #navToggle:checked ~ .sidebar .hide-when-collapsed{ display:none; }
+
+    .brand{display:flex; align-items:center; gap:12px; padding:6px 10px 12px; border-bottom:1px solid rgba(255,255,255,.05); margin-bottom:6px}
+    .brand .logo{width:28px; height:28px; border-radius:7px; background:var(--brand-yellow); color:#121821; font-weight:800; display:grid; place-items:center; box-shadow:0 2px 0 rgba(0,0,0,.2)}
+    .brand .title{font-weight:700; letter-spacing:.2px; font-size:20px}
+
+    .tree{flex:1; overflow:auto; padding-right:6px}
+
+    /* Folder nodes — checkbox accordion (reliable in extension) */
+    .folder { margin: 4px 0; }
+    .folder-toggle { position:absolute; opacity:0; pointer-events:none; }
+    .folder-label{
+      display:flex; align-items:center; gap:8px; padding:8px 10px;
+      border-radius:10px; cursor:pointer; user-select:none; color:var(--sidebar-text);
+    }
+    .folder-label:hover{ background:var(--sidebar-accent); }
+    .caret{ width:16px; height:16px; display:grid; place-items:center; color:#aeb7c4; transition:transform .18s ease }
+    .folder-ico{ width:18px; height:18px; display:grid; place-items:center; color:#7aa2ff }
+    .children{ margin-left:30px; display:none; }
+    .folder-toggle:checked + .folder-label { background:#1a2433; }
+    .folder-toggle:checked + .folder-label .caret{ transform: rotate(90deg); }
+    .folder-toggle:checked + .folder-label + .children{ display:block; }
+
+    .quick-input{margin:8px 10px 2px}
+    .quick-input label{display:block; font-size:12px; color:var(--sidebar-text-dim); margin:4px 0}
+    .quick-input input{width:100%; padding:8px 10px; border-radius:10px; border:1px solid #1e293b; outline:none; background:#0e1521; color:#e5edf7}
+
+    .sidebar .footer-strip{position:sticky; bottom:0; left:0; right:0; background:linear-gradient(180deg,#111723,#0f141c);
+      border-top:1px solid rgba(255,255,255,.06); padding:10px 12px; display:flex; align-items:center; gap:8px}
+
+    /* ===== Main Panel ===== */
+    .main{flex:1; display:flex; flex-direction:column; min-width:0; min-height:0}
+
+    .toolbar{height:58px; display:flex; align-items:center; gap:12px; padding:0 12px; background:#ffffff; border-bottom:1px solid var(--divider)}
+    .hamburger{width:36px; height:36px; border-radius:10px; border:1px solid var(--divider); display:grid; place-items:center; background:#fff; cursor:pointer; user-select:none}
+    .hamburger svg{width:18px; height:18px}
+    .path{font-weight:700; font-size:20px}
+    .toolbar .spacer{flex:1}
+    .toolbar .search{display:flex; align-items:center; gap:8px; border:1px solid var(--divider); background:#fff; padding:8px 10px; border-radius:10px; min-width:180px}
+    .toolbar .search input{border:0; outline:none; width:100%}
+    .toolbar .home{width:36px; height:36px; border-radius:10px; border:1px solid var(--divider); display:grid; place-items:center; background:#fff; cursor:pointer}
+
+    .panel{flex:1; min-height:0; overflow:auto; padding:16px; padding-bottom:80px}
+
+    /* Cards reused for your highlights() */
+    .list{max-width:740px; margin:0 auto; display:flex; flex-direction:column; gap:10px}
+    .item{background:var(--card-bg); border:1px solid var(--divider); border-radius:12px; padding:12px; display:flex; align-items:flex-start; gap:14px}
+    .chip{ width:12px; height:12px; border-radius:50%; margin-top:4px; background: var(--c, #32d74b); flex: 0 0 12px; }
+    .quote{ padding:10px; border-radius:10px; background:#e0e0e0; color:#111; }
+    .note{ margin-top:6px; font-size:12px; color:#374151; }
+    .url{ margin-top:6px; display:inline-block; font-size:12px; color:#2563eb; text-decoration:none; word-break: break-all; }
+    .url:hover{ text-decoration:underline; }
+    .meta{ margin-top:6px; font-size:12px; color:var(--muted); }
+
+    .btn{appearance:none; border:1px solid var(--btn-outline); background:#fff; color:#111827; padding:10px 14px; border-radius:12px; font-weight:600; cursor:pointer}
+    .btn:hover{background:var(--btn-hover)}
+
+    .section-actions{max-width:740px; margin:18px auto 60px; display:flex; gap:12px; justify-content:center}
+
+    /* Sticky footer bar (main) */
+    .sticky-footer{position:sticky; bottom:0; left:0; right:0; padding:10px 16px; background:#ffffff; border-top:1px solid var(--divider);
+      display:flex; align-items:center; gap:12px}
+    .sticky-footer .pin{display:flex; align-items:center; gap:8px; color:#374151}
+    .toggle{display:inline-flex; align-items:center; gap:10px; font-size:13px; color:#374151; margin-left:auto}
+
+    /* Switch using checkbox */
+    .switch-wrap{ position:relative; width:56px; height:28px; }
+    .switch-input{ position:absolute; inset:0; opacity:0; }
+    .switch-ui{
+      width:56px; height:28px; border-radius:999px; background:#e5e7eb; border:1px solid #d1d5db; position:relative; cursor:pointer;
+    }
+    .switch-ui::after{
+      content:""; position:absolute; width:22px; height:22px; border-radius:50%; background:#fff; top:50%; transform:translate(4px,-50%); box-shadow:0 1px 2px rgba(0,0,0,.08);
+    }
+    .switch-input:checked + .switch-ui{ background:var(--toggle-on); border-color:transparent; }
+    .switch-input:checked + .switch-ui::after{ transform:translate(30px,-50%); }
+
+    /* Scrollbars */
+    .tree::-webkit-scrollbar, .panel::-webkit-scrollbar{width:10px}
+    .tree::-webkit-scrollbar-thumb{background:#233047; border-radius:8px}
+    .panel::-webkit-scrollbar-thumb{background:#c8cfdb; border-radius:8px}
+
+    /* Narrow popup widths */
+    @media (max-width: 520px){
+      .sidebar{ width: 220px; }
+      #navToggle:checked ~ .sidebar{ width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <!-- NOTE: To open the extension on the right side, you must use Chrome Side Panel API in manifest/service worker. HTML alone can’t control this. -->
+  <app-root></app-root>
+
+  <script src="content.js"></script>
+</body>
+</html>
